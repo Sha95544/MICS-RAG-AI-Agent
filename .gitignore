@@ -1,0 +1,9 @@
+# Python virtual environment
+Include/
+Lib/
+Scripts/
+share/
+pyvenv.cfg
+.venv/
+__pycache__/
+.ipynb_checkpoints/
