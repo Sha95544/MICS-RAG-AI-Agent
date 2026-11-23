@@ -88,9 +88,10 @@ def show_country(name):
             f"no Penta1, the standard zero-dose measure ({n2:,} children)\n\n"
             "Odds ratio below 1 = less likely to be zero-dose; above 1 = more likely. "
             "Models with fewer than 10 zero-dose cases per parameter are unstable.")
-    return (text, _chart(name, '1_zero_dose_by_wealth_region.png'), r['summary'].reset_index(),
-            _chart(name, '2_odds_ratios.png'), _or_table(r['or_1']), _or_table(r['or_2']),
-            _chart(name, '3_ml_importance.png'))
+    return (text, _chart(name, '1_zero_dose_by_wealth_region.png'), _chart(name, '5_correlation.png'),
+            r['summary'].reset_index(),
+            _chart(name, '2_odds_ratios.png'), _chart(name, '4_direction.png'), _or_table(r['or_1']),
+            _or_table(r['or_2']), _chart(name, '3_ml_importance.png'))
 
 
 # ---- tab 3: do the indicators apply in another country? ----
@@ -137,13 +138,16 @@ with gr.Blocks(title='Zero-dose children: MICS analysis') as demo:
         country = gr.Dropdown(list(RESULTS), value=list(RESULTS)[0], label="Survey")
         headline = gr.Markdown()
         chart_1 = gr.Image(label="Zero-dose by wealth and region", type="filepath", show_label=False)
+        chart_5 = gr.Image(label="How the indicators relate to zero-dose", type="filepath", show_label=False)
         summary = gr.Dataframe(label="Model size and performance")
         chart_2 = gr.Image(label="Odds ratios", type="filepath", show_label=False)
+        chart_4 = gr.Image(label="Direction: does each indicator raise or lower the odds?", type="filepath",
+                           show_label=False)
         with gr.Row():
             or_1 = gr.Dataframe(label="Model 1: 12-35 months, background indicators", wrap=True)
             or_2 = gr.Dataframe(label="Model 2: 12-23 months, + pregnancy and delivery care", wrap=True)
         chart_3 = gr.Image(label="ML: which indicators help most to predict zero-dose", type="filepath", show_label=False)
-        country_outputs = [headline, chart_1, summary, chart_2, or_1, or_2, chart_3]
+        country_outputs = [headline, chart_1, chart_5, summary, chart_2, chart_4, or_1, or_2, chart_3]
         country.change(show_country, country, country_outputs)
         demo.load(show_country, country, country_outputs)
 

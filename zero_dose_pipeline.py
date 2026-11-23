@@ -26,6 +26,8 @@ from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import recall_score, roc_auc_score
 from sklearn.model_selection import GroupShuffleSplit
+import warnings
+warnings.filterwarnings('ignore', message='.*sklearn.utils.parallel.delayed.*')   # harmless, floods the output
 
 try:
     from IPython.display import display
@@ -45,6 +47,16 @@ SETTINGS = {
         'mother_education': ('ch', 'melevel'),
         'head_education': 'helevel',
         'skilled_attendants': ['MN19A', 'MN19B', 'MN19C', 'MN19D'],   # doctor, nurse/midwife, LHV, CMW
+    },
+    'Punjab': {
+        'survey': 'Punjab MICS 2017-18',
+        'card_vaccines': ['B', 'P0', 'P1', 'P2', 'P3', 'I', 'PENTA1', 'PENTA2', 'PENTA3', 'PCV1', 'PCV2', 'PCV3',
+                          'M1', 'M2'],
+        'recall_vaccines': ['IM14', 'IM20', 'IM22', 'IM26'],          # BCG, Penta, PCV, measles (no rotavirus)
+        'region': 'division', 'region_name': 'division',
+        'mother_education': ('ch', 'melevel'),
+        'head_education': 'helevel',
+        'skilled_attendants': ['MN19A', 'MN19B', 'MN19C', 'MN19D'],  # doctor, nurse/midwife, LHV, CMW
     },
     'Nepal': {
         'survey': 'Nepal MICS 2019',
@@ -307,6 +319,96 @@ def _log_axis(ax, low, high):
     ax.set_xlabel('Odds ratio (log scale): < 1 less likely, > 1 more likely to be zero-dose')
 
 
+RISK, PROTECT, CAP = '#c8553d', BLUE, 300          # colours for direction; bars longer than +300% are cut
+
+
+def _direction(ax, table, title):
+    """Diverging bars: % change in the odds of zero-dose. Right/red = raises, left/blue = lowers."""
+    t = table.dropna(subset=['odds_ratio']).copy()
+    t['change'] = (t['odds_ratio'] - 1) * 100
+    t = t.sort_values('change').reset_index(drop=True)          # most protective at the bottom
+    sig = (t['ci_low'] > 1) | (t['ci_high'] < 1)
+    yy = np.arange(len(t))
+    for i, r in t.iterrows():
+        colour = RISK if r.change > 0 else PROTECT
+        ax.barh(i, min(r.change, CAP), color=colour, alpha=1 if sig[i] else 0.3, height=0.65)
+        v = round(r.change)
+        label = ("0%" if v == 0 else f"{v:+d}%") + (" >" if r.change > CAP else "")
+        ax.text(min(r.change, CAP) + (4 if r.change >= 0 else -4), i, label, va='center', fontsize=8,
+                ha='left' if r.change >= 0 else 'right', color=INK if sig[i] else GREY)
+    ax.axvline(0, color=INK, linewidth=0.8)
+    lo, hi = min(t['change'].min(), -10), min(max(t['change'].max(), 10), CAP)
+    pad = 0.18 * (hi - lo)                                       # room for the % labels
+    ax.set_xlim(lo - pad, hi + pad)
+    ax.set_yticks(yy, t['indicator'], fontsize=8.5)
+    ax.set_ylim(-0.7, len(t) - 0.3)
+    ax.set_title(title, loc='left', pad=18)
+    ax.set_xlabel('Change in the odds of being zero-dose (%)')
+    ax.text(0.0, 1.005, '\u2190 lowers the odds (protective)', transform=ax.transAxes, fontsize=8.5, color=PROTECT)
+    ax.text(1.0, 1.005, 'raises the odds (risk) \u2192', transform=ax.transAxes, fontsize=8.5, color=RISK, ha='right')
+
+
+CORR_VARS = ['windex5', 'mother_edu', 'head_edu', 'media_weekly', 'rural', 'female_child', 'female_head',
+             'CAGE', 'HH48', 'WAGE'] + PREGNANCY
+CORR_NAMES = {'zero_dose': 'ZERO-DOSE (no routine vaccine)', 'windex5': 'Wealth (poorest to richest)',
+              'mother_edu': "Mother's education (level)", 'head_edu': "Head's education (level)",
+              'WAGE': "Mother's age", 'CAGE': "Child's age (months)", 'HH48': 'Household size'}
+
+
+def _weighted_corr(df, cols):
+    """Survey-weighted correlation for each pair of columns (pairs with data in both)."""
+    w = df['chweight'].values
+    out = pd.DataFrame(np.nan, index=cols, columns=cols)
+    for i, a in enumerate(cols):
+        for b in cols[i:]:
+            ok = df[a].notna().values & df[b].notna().values
+            if ok.sum() < 50:
+                continue
+            x, y, ww = df[a].values[ok].astype(float), df[b].values[ok].astype(float), w[ok]
+            dx, dy = x - np.average(x, weights=ww), y - np.average(y, weights=ww)
+            sx, sy = np.sqrt(np.average(dx ** 2, weights=ww)), np.sqrt(np.average(dy ** 2, weights=ww))
+            if sx > 0 and sy > 0:
+                out.loc[a, b] = out.loc[b, a] = np.average(dx * dy, weights=ww) / (sx * sy)
+    return out
+
+
+def _correlation_chart(res, folder):
+    m = res['m1']
+    cols = [c for c in CORR_VARS if c in m.columns and m[c].notna().any()]
+    r = _weighted_corr(m, ['zero_dose'] + cols)
+    order = ['zero_dose'] + list(r.loc[cols, 'zero_dose'].sort_values().index)    # sorted by link with zero-dose
+    r = r.loc[order, order]
+    n = len(order)
+    shown = np.where(np.tril(np.ones((n, n)), k=-1) == 1, r.values, np.nan)[1:, :-1]   # lower triangle only
+    fig, ax = plt.subplots(figsize=(0.62 * n + 3.5, 0.55 * n + 1.2))
+    im = ax.imshow(shown, cmap='RdBu_r', vmin=-0.3, vmax=0.3)
+    for i in range(n - 1):
+        for j in range(i + 1):
+            v = shown[i, j]
+            if not np.isnan(v):
+                ax.text(j, i, f"{v:.2f}", ha='center', va='center', fontsize=7.5,
+                        color='white' if abs(v) > 0.2 else INK, fontweight='bold' if j == 0 else 'normal')
+    labels = [CORR_NAMES.get(c, NAMES.get(c, c)) for c in order]
+    ax.set_xticks(range(n - 1), labels[:-1], rotation=45, ha='right', fontsize=8.5)
+    ax.set_yticks(range(n - 1), labels[1:], fontsize=8.5)
+    ax.get_xticklabels()[0].set_fontweight('bold')
+    ax.add_patch(plt.Rectangle((-0.5, -0.5), 1, n - 1, fill=False, edgecolor=INK, linewidth=1.5))
+    ax.spines[:].set_visible(False)
+    ax.tick_params(length=0)
+    bar = fig.colorbar(im, ax=ax, shrink=0.6, pad=0.02)
+    bar.set_label('blue = move in opposite directions,  red = move together', fontsize=8)
+    ax.set_title(f"How the indicators relate to zero-dose and to each other - {res['settings']['survey']}",
+                 loc='left', fontweight='bold')
+    fig.text(0.01, -0.02, "Boxed column: correlation of each indicator with being zero-dose (sorted from most protective "
+             "to most risky). Survey-weighted, children 12-35 months; pregnancy and delivery care cover the last birth "
+             "only. For a yes/no outcome, +/-0.1 is already a meaningful link. Raw, not adjusted for other indicators "
+             "(adjusted effects: the direction chart). Region has no natural order: see the first chart.",
+             fontsize=8, color=GREY, wrap=True)
+    fig.tight_layout()
+    fig.savefig(os.path.join(folder, '5_correlation.png'), dpi=200, bbox_inches='tight')
+    plt.show()
+
+
 def country_charts(res):
     name, S, m1 = res['name'], res['settings'], res['m1']
     folder = os.path.join('figures', name)
@@ -341,6 +443,8 @@ def country_charts(res):
     fig.savefig(os.path.join(folder, '1_zero_dose_by_wealth_region.png'), dpi=200, bbox_inches='tight')
     plt.show()
 
+    _correlation_chart(res, folder)
+
     fig, axes = plt.subplots(1, 2, figsize=(14, 0.27 * max(len(res['or_1']), len(res['or_2'])) + 1.6))
     _forest(axes[0], res['or_1'], 'Model 1: 12-35 months')
     _forest(axes[1], res['or_2'], 'Model 2: 12-23 months, + pregnancy and delivery care')
@@ -348,6 +452,19 @@ def country_charts(res):
                  "(blue = 95% CI does not cross 1)", x=0.01, ha='left', fontweight='bold')
     fig.tight_layout()
     fig.savefig(os.path.join(folder, '2_odds_ratios.png'), dpi=200, bbox_inches='tight')
+    plt.show()
+
+    fig, axes = plt.subplots(1, 2, figsize=(14, 0.3 * max(len(res['or_1']), len(res['or_2'])) + 2.2))
+    _direction(axes[0], res['or_1'], 'Model 1: 12-35 months')
+    _direction(axes[1], res['or_2'], 'Model 2: 12-23 months, + pregnancy and delivery care')
+    fig.suptitle(f"Does each indicator raise or lower the chance of being zero-dose? - {S['survey']}",
+                 x=0.01, ha='left', fontweight='bold')
+    fig.text(0.01, -0.03, "Red = raises the odds, blue = lowers them; faded = 95% CI crosses 1 (could be chance). "
+             "Categories are compared with their reference group (e.g. richest vs poorest); numbers are per one unit "
+             "(age per month, household size per person). Adjusted for all other indicators.", fontsize=8, color=GREY,
+             wrap=True)
+    fig.tight_layout()
+    fig.savefig(os.path.join(folder, '4_direction.png'), dpi=200, bbox_inches='tight')
     plt.show()
 
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.8))

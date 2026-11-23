@@ -1,0 +1,31 @@
+In the compressed WINZIP folder you will find the MICS6 datasets for the selected Punjab, PAKISTAN. Eight SPSS data files were produced, 
+ corresponding to the units of analysis: 
+1. Households - hh.sav 
+2. Household members - hl.sav
+3. Women in reproductive age (15-49 years of age) – wm.sav
+4. Birth history of ever-married Women in reproductive age (15-49 years of age) – bh.sav
+5. Maternal mortality module administered from women in reproductive age (15-49 years of age) – mm.sav
+6. Men in reproductive age (15-49 years of age) – mn.sav
+7. Mothers or primary caretakers of children under the age of five – ch.sav
+8. Mothers or primary caretakers of children 5-17 – fs.sav
+
+The characteristics of the data such as sample size, weights, variable labels and information on recoded or imputed variables 
+ can be found within the survey archive which will be made available shortly on http://mics.unicef.org/surveys. 
+ The survey archive will also contain the questionnaires and information on the sampling and implementation of the survey.
+
+Access Conditions:
+Survey datasets are distributed at no cost for legitimate research, with the condition that we receive a description of the objectives 
+ of any research project that will be using the data prior to authorizing their distribution.
+Copies of all reports and publications based on the requested data must be sent to the following:
+
+1. Name:  Mr. Ch. Sajid Rasul, Director General,
+Affiliation: Bureau of Statistics, Planning & Development Department, Govt. of Punjab
+Address: 65-Trade center block, Ayub Chowk, Johar Town, Lahore, Pakistan
+email:  sajid.rasul165@gmail.com
+
+2. Name:  Mr. Nouman Ghani, PME Specialist,
+Affiliation: UNICEF Punjab Field Office, Lahore
+Address: House 09, Aitchison Housing Society, Malik Naeem Road,
+Johar Town, Lahore, Pakistan
+email:  nghani@unicef.org
+
