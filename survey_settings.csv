@@ -1,0 +1,6 @@
+country,folder,survey,card_vaccines,recall_vaccines,region,region_name,region_groups,mother_education,head_education,skilled_attendants,facility_codes
+Sindh,Documents,Sindh MICS 2018-19,B P0 P1 P2 P3 I PENTA1 PENTA2 PENTA3 PCV1 PCV2 PCV3 M1 M2,IM14 IM20 IM22 IM26,division,division,,ch melevel,helevel,MN19A MN19B MN19C MN19D,
+Punjab,Punjab,Punjab MICS 2017-18,B P0 P1 P2 P3 I PENTA1 PENTA2 PENTA3 PCV1 PCV2 PCV3 M1 M2,IM14 IM20 IM22 IM26,division,division,,ch melevel,helevel,MN19A MN19B MN19C MN19D,
+Nepal,Nepal,Nepal MICS 2019,B P1 P2 P3 FIPV1 FIPV2 PENTA1 PENTA2 PENTA3 PCV1 PCV2 PCV3 R1 R2 M1 M2 JE,IM14 IM20 IM22 IM24 IM26,HH7,province,,wm welevel1,,MN19A MN19B MN19C,
+Zimbabwe,Zimbabwe,Zimbabwe MICS 2019,B P1 P2 P3 PENTA1 PENTA2 PENTA3 PCV1 PCV2 PCV3 R1 R2 M1 M2 DTP1 OPV1,IM14 IM20 IM22 IM24 IM26,HH7,province,,wm welevel,helevel,MN19A MN19B,21-49 76
+Afghanistan,Afghanistan,Afghanistan MICS 2022-23,B H0 P0 P1 P2 P3 P4 I1 I2 PENTA1 PENTA2 PENTA3 PCV1 PCV2 PCV3 R1 R2 M1 M2,IM14 IM20 IM22 IM24 IM26,HH7,region,Central: 1 2 3 4 5 8; East: 6 7 15 16; North-East: 9 17 18 19; North: 20 21 22 28 29; West: 31 32 33; West-Central: 10 23 24; South-East: 11 12 13 14; South-West: 25 26 27 30 34,ch melevel,helevel,MN19A MN19B,

@@ -1,0 +1,11 @@
+# Python 3.11-3.13. Start.bat installs these into .venv (and again whenever this file changes).
+# Analysts using the notebook: also  pip install jupyter
+pandas>=2.0
+numpy
+scipy
+scikit-learn>=1.4
+matplotlib
+pyreadstat
+gradio>=5.0
+python-docx
+openpyxl

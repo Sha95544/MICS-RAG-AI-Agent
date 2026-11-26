@@ -9,9 +9,13 @@ and metadata, keyed 'ch', 'wm', 'hh', ...):
     comparison = compare(sindh, nepal)
     comparison_penta = compare(sindh, nepal, outcome='zero_dose_penta')
 
-Then open the app (Step 1) with:  %run -i zero_dose_app.py
+Each survey's settings (variable names that differ between countries) are one row in
+survey_settings.csv. A new survey = a new row: use the app's "Add a survey" tab, which suggests the
+settings from the survey's own labels. Nothing in this file is country-specific.
 
-A new country = a new entry in SETTINGS. Nothing else in the file is country-specific.
+With a folder in the settings, a survey can also be run by name:  run_country('Nepal')
+Plain-language summaries: summaries(res) and compare_summary(comparison). Word report: report.py.
+For practitioners, the app (Start.bat or `python zero_dose_app.py`) does all of this without code.
 """
 import os
 import re
@@ -35,65 +39,120 @@ except ImportError:
     display = print
 
 # =============================================================================
-# 1. Country settings - the only part that differs between surveys
+# 1. Survey settings - one row per survey in survey_settings.csv (edit it in the app or in Excel)
 # =============================================================================
-SETTINGS = {
-    'Sindh': {
-        'survey': 'Sindh MICS 2018-19',
-        'card_vaccines': ['B', 'P0', 'P1', 'P2', 'P3', 'I', 'PENTA1', 'PENTA2', 'PENTA3',
-                          'PCV1', 'PCV2', 'PCV3', 'M1', 'M2'],
-        'recall_vaccines': ['IM14', 'IM20', 'IM22', 'IM26'],          # BCG, Penta, PCV, Measles
-        'region': 'division', 'region_name': 'division',
-        'mother_education': ('ch', 'melevel'),
-        'head_education': 'helevel',
-        'skilled_attendants': ['MN19A', 'MN19B', 'MN19C', 'MN19D'],   # doctor, nurse/midwife, LHV, CMW
-    },
-    'Punjab': {
-        'survey': 'Punjab MICS 2017-18',
-        'card_vaccines': ['B', 'P0', 'P1', 'P2', 'P3', 'I', 'PENTA1', 'PENTA2', 'PENTA3', 'PCV1', 'PCV2', 'PCV3',
-                          'M1', 'M2'],
-        'recall_vaccines': ['IM14', 'IM20', 'IM22', 'IM26'],          # BCG, Penta, PCV, measles (no rotavirus)
-        'region': 'division', 'region_name': 'division',
-        'mother_education': ('ch', 'melevel'),
-        'head_education': 'helevel',
-        'skilled_attendants': ['MN19A', 'MN19B', 'MN19C', 'MN19D'],  # doctor, nurse/midwife, LHV, CMW
-    },
-    'Nepal': {
-        'survey': 'Nepal MICS 2019',
-        'card_vaccines': ['B', 'P1', 'P2', 'P3', 'FIPV1', 'FIPV2', 'PENTA1', 'PENTA2', 'PENTA3',
-                          'PCV1', 'PCV2', 'PCV3', 'R1', 'R2', 'M1', 'M2', 'JE'],
-        'recall_vaccines': ['IM14', 'IM20', 'IM22', 'IM24', 'IM26'],  # BCG, Penta, PCV, Rotavirus, MR
-        'region': 'HH7', 'region_name': 'province',
-        'mother_education': ('wm', 'welevel1'),                       # Nepal's name for the women's education variable
-        'head_education': None,                                       # found by its label in the household file
-        'skilled_attendants': ['MN19A', 'MN19B', 'MN19C'],            # doctor, staff nurse, ANM
-    },
-    'Zimbabwe': {
-        'survey': 'Zimbabwe MICS 2019',
-        'card_vaccines': ['B', 'P1', 'P2', 'P3', 'PENTA1', 'PENTA2', 'PENTA3', 'PCV1', 'PCV2', 'PCV3',
-                          'R1', 'R2', 'M1', 'M2', 'DTP1', 'OPV1'],
-        'recall_vaccines': ['IM14', 'IM20', 'IM22', 'IM24', 'IM26'],  # BCG, Penta, PCV, Rotavirus, MR
-        'region': 'HH7', 'region_name': 'province',
-        'mother_education': ('wm', 'welevel'),                        # ch.melevel has a "No information" code
-        'head_education': 'helevel',
-        'skilled_attendants': ['MN19A', 'MN19B'],                     # doctor, nurse/midwife
-        'facility_codes': list(range(21, 50)) + [76],                 # public 2x, private 3x, mission 4x
-    },
-    'Afghanistan': {
-        'survey': 'Afghanistan MICS 2022-23',
-        'card_vaccines': ['B', 'H0', 'P0', 'P1', 'P2', 'P3', 'P4', 'I1', 'I2', 'PENTA1', 'PENTA2', 'PENTA3',
-                          'PCV1', 'PCV2', 'PCV3', 'R1', 'R2', 'M1', 'M2'],
-        'recall_vaccines': ['IM14', 'IM20', 'IM22', 'IM24', 'IM26'],  # BCG, Penta, PCV, Rotavirus, Measles
-        'region': 'HH7', 'region_name': 'region',
-        'region_groups': {                                            # 34 provinces -> 8 regions (HH7 codes)
-            'Central': [1, 2, 3, 4, 5, 8], 'East': [6, 7, 15, 16], 'North-East': [9, 17, 18, 19],
-            'North': [20, 21, 22, 28, 29], 'West': [31, 32, 33], 'West-Central': [10, 23, 24],
-            'South-East': [11, 12, 13, 14], 'South-West': [25, 26, 27, 30, 34]},
-        'mother_education': ('ch', 'melevel'),
-        'head_education': 'helevel',
-        'skilled_attendants': ['MN19A', 'MN19B'],                     # doctor, nurse/midwife
-    },
-}
+CODE_DIR = os.path.dirname(os.path.abspath(globals().get('__file__', 'zero_dose_pipeline.py')))
+# the project folder: where this code is, or the folder above it when the code is in src/
+PROJECT_DIR = os.path.dirname(CODE_DIR) if os.path.basename(CODE_DIR).lower() == 'src' else CODE_DIR
+
+
+def find_file(name):
+    """A file or folder of the project: in the current folder, the project folder or the code folder."""
+    for folder in (os.getcwd(), PROJECT_DIR, CODE_DIR):
+        if os.path.exists(os.path.join(folder, name)):
+            return os.path.join(folder, name)
+    return name
+
+
+SETTINGS_FILE = find_file('survey_settings.csv')
+SETTINGS_COLUMNS = ['country', 'folder', 'survey', 'card_vaccines', 'recall_vaccines', 'region', 'region_name',
+                    'region_groups', 'mother_education', 'head_education', 'skilled_attendants', 'facility_codes']
+SHOW_CHARTS = True          # False = save the charts without showing them (the app uses this)
+
+
+def _codes_from_text(text):
+    """'21-49 76' -> [21, 22, ..., 49, 76]"""
+    codes = []
+    for part in str(text).replace(',', ' ').split():
+        start, _, end = part.partition('-')
+        codes += list(range(int(start), int(end) + 1)) if end else [int(start)]
+    return codes
+
+
+def _codes_to_text(codes):
+    """[21, 22, ..., 49, 76] -> '21-49 76'"""
+    parts = []
+    for c in sorted({int(c) for c in codes}):
+        if parts and c == parts[-1][1] + 1:
+            parts[-1][1] = c
+        else:
+            parts.append([c, c])
+    return ' '.join(f"{a}-{b}" if b > a else f"{a}" for a, b in parts)
+
+
+def _parse_settings(row):
+    """One row of the settings file (all text) -> the settings the analysis uses. Checks the format."""
+    row = {c: str(row.get(c, '') or '').strip() for c in SETTINGS_COLUMNS}
+    name = row['country']
+    try:
+        S = {'folder': row['folder'], 'survey': row['survey'] or f"{name} MICS",
+             'card_vaccines': row['card_vaccines'].split(), 'recall_vaccines': row['recall_vaccines'].split(),
+             'region': row['region'], 'region_name': row['region_name'] or 'region',
+             'mother_education': tuple(row['mother_education'].split()),
+             'head_education': row['head_education'] or None,
+             'skilled_attendants': row['skilled_attendants'].split()}
+        if not S['card_vaccines']:
+            raise ValueError("no card vaccines listed (the survey may have no immunization module)")
+        if not S['region']:
+            raise ValueError("no region variable given (e.g. HH7)")
+        if len(S['mother_education']) != 2 or S['mother_education'][0] not in ('ch', 'wm'):
+            raise ValueError("mother_education must be a file and a variable, e.g. 'ch melevel' or 'wm welevel'")
+        if row['region_groups']:
+            S['region_groups'] = {}
+            for part in row['region_groups'].split(';'):
+                if part.strip():
+                    group, _, codes = part.partition(':')
+                    S['region_groups'][group.strip()] = _codes_from_text(codes)
+        if row['facility_codes']:
+            S['facility_codes'] = _codes_from_text(row['facility_codes'])
+    except ValueError as e:
+        raise ValueError(f"Survey settings for '{name}': {e}") from None
+    return S
+
+
+def _settings_row(name, S):
+    """Settings -> one row of text for the settings file."""
+    groups = S.get('region_groups') or {}
+    return {'country': name, 'folder': S.get('folder', ''), 'survey': S['survey'],
+            'card_vaccines': ' '.join(S['card_vaccines']), 'recall_vaccines': ' '.join(S['recall_vaccines']),
+            'region': S['region'], 'region_name': S['region_name'],
+            'region_groups': '; '.join(f"{g}: {_codes_to_text(c)}" for g, c in groups.items()),
+            'mother_education': ' '.join(S['mother_education']), 'head_education': S.get('head_education') or '',
+            'skilled_attendants': ' '.join(S['skilled_attendants']),
+            'facility_codes': _codes_to_text(S['facility_codes']) if S.get('facility_codes') else ''}
+
+
+def _read_settings_file(path=SETTINGS_FILE):
+    if not os.path.exists(path):
+        return pd.DataFrame(columns=SETTINGS_COLUMNS)
+    with open(path, encoding='utf-8-sig') as fh:
+        header = fh.readline()
+    table = pd.read_csv(path, sep=',' if ',' in header else ';', dtype=str, keep_default_na=False,
+                        encoding='utf-8-sig')                 # Excel in some languages saves with ';'
+    table.columns = table.columns.str.strip()
+    return table.reindex(columns=SETTINGS_COLUMNS, fill_value='')
+
+
+def load_settings(path=SETTINGS_FILE):
+    """Read survey_settings.csv -> {survey name: settings}."""
+    rows = _read_settings_file(path).to_dict('records')
+    return {r['country'].strip(): _parse_settings(r) for r in rows if r['country'].strip()}
+
+
+def save_settings(name, S, path=SETTINGS_FILE):
+    """Add or replace one survey's row in survey_settings.csv (and in SETTINGS)."""
+    table = _read_settings_file(path)
+    table = pd.concat([table[table['country'].str.strip() != name], pd.DataFrame([_settings_row(name, S)])],
+                      ignore_index=True)
+    table.to_csv(path, index=False)
+    SETTINGS[name] = _parse_settings(_settings_row(name, S))
+    print(f"Saved the settings for {name} in {path}")
+    return SETTINGS[name]
+
+
+SETTINGS = load_settings()
+if not SETTINGS:
+    print(f"Note - no surveys in {SETTINGS_FILE} yet: add one with the app's 'Add a survey' tab.")
 FACILITY_CODES = list(range(21, 40)) + [76]                           # default: public and private facilities
 
 # Same rules for every country
@@ -157,6 +216,13 @@ def _cluster_se_logit(X, y, w, clusters):
     G = len(S)
     B = G / (G - 1) * (S - S.mean(0)).T @ (S - S.mean(0))
     return beta, np.sqrt(np.diag(A_inv @ B @ A_inv)), G
+
+
+def _show(fig):
+    """Show the chart in the notebook (SHOW_CHARTS = True) and free its memory."""
+    if SHOW_CHARTS:
+        plt.show()
+    plt.close(fig)
 
 
 def _weighted_pct(df, in_group, outcome='zero_dose'):
@@ -267,7 +333,8 @@ def svy_logit(df, outcome, predictors, meta, sources, categorical=CATEGORICAL):
                         'ci_high': np.exp(beta[1:] + q * se[1:]),
                         'p_value': 2 * stats.t.sf(np.abs(beta[1:] / se[1:]), G - 1)}).round(3)
     out['note'] = ['fewer than 10 zero-dose cases' if e is not None and e < 10 else '' for e in events]
-    out.attrs.update(n=len(x), events=int(y.sum()), clusters=G, parameters=X.shape[1])
+    reference = {c: str(_labels(meta, sources.get(c, c)).get(min(x[c]), min(x[c]))).title() for c in cats}
+    out.attrs.update(n=len(x), events=int(y.sum()), clusters=G, parameters=X.shape[1], reference=reference)
     return out
 
 
@@ -333,7 +400,7 @@ def _direction(ax, table, title):
         colour = RISK if r.change > 0 else PROTECT
         ax.barh(i, min(r.change, CAP), color=colour, alpha=1 if sig[i] else 0.3, height=0.65)
         v = round(r.change)
-        label = ("0%" if v == 0 else f"{v:+d}%") + (" >" if r.change > CAP else "")
+        label = (">+9,999%" if v > 9999 else ("0%" if v == 0 else f"{v:+,d}%") + (" >" if r.change > CAP else ""))
         ax.text(min(r.change, CAP) + (4 if r.change >= 0 else -4), i, label, va='center', fontsize=8,
                 ha='left' if r.change >= 0 else 'right', color=INK if sig[i] else GREY)
     ax.axvline(0, color=INK, linewidth=0.8)
@@ -406,7 +473,17 @@ def _correlation_chart(res, folder):
              fontsize=8, color=GREY, wrap=True)
     fig.tight_layout()
     fig.savefig(os.path.join(folder, '5_correlation.png'), dpi=200, bbox_inches='tight')
-    plt.show()
+    _show(fig)
+
+
+def _breakdown(res, var):
+    """Zero-dose % (12-35 months) in each group of var."""
+    m1, rows = res['m1'], []
+    for code in sorted(m1[var].dropna().unique()):
+        p, c, n = _weighted_pct(m1, (m1[var] == code).values)
+        rows.append({'group': str(_labels(res['meta'], res['sources'].get(var, var)).get(code, code)).title(),
+                     'pct': p, 'ci': c, 'children': n})
+    return pd.DataFrame(rows, columns=['group', 'pct', 'ci', 'children'])
 
 
 def country_charts(res):
@@ -415,17 +492,9 @@ def country_charts(res):
     os.makedirs(folder, exist_ok=True)
     pct, ci, _ = _weighted_pct(m1, np.ones(len(m1)))
 
-    def breakdown(var, src):
-        rows = []
-        for code in sorted(m1[var].dropna().unique()):
-            p, c, n = _weighted_pct(m1, (m1[var] == code).values)
-            rows.append({'group': str(_labels(res['meta'], src).get(code, code)).title(), 'pct': p, 'ci': c})
-        return pd.DataFrame(rows)
-
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.4), sharex=True)
-    for ax, tab, title in [(axes[0], breakdown('windex5', 'windex5'), 'By wealth quintile'),
-                           (axes[1], breakdown('region', res['sources']['region']).sort_values('pct'),
-                            f"By {S['region_name']}")]:
+    for ax, tab, title in [(axes[0], _breakdown(res, 'windex5'), 'By wealth quintile'),
+                           (axes[1], _breakdown(res, 'region').sort_values('pct'), f"By {S['region_name']}")]:
         yy = np.arange(len(tab))
         ax.barh(yy, tab['pct'], color=BLUE, height=0.6)
         ax.errorbar(tab['pct'], yy, xerr=tab['ci'], fmt='none', ecolor=INK, elinewidth=1, capsize=3)
@@ -441,7 +510,7 @@ def country_charts(res):
              fontsize=8, color=GREY)
     fig.tight_layout()
     fig.savefig(os.path.join(folder, '1_zero_dose_by_wealth_region.png'), dpi=200, bbox_inches='tight')
-    plt.show()
+    _show(fig)
 
     _correlation_chart(res, folder)
 
@@ -452,7 +521,7 @@ def country_charts(res):
                  "(blue = 95% CI does not cross 1)", x=0.01, ha='left', fontweight='bold')
     fig.tight_layout()
     fig.savefig(os.path.join(folder, '2_odds_ratios.png'), dpi=200, bbox_inches='tight')
-    plt.show()
+    _show(fig)
 
     fig, axes = plt.subplots(1, 2, figsize=(14, 0.3 * max(len(res['or_1']), len(res['or_2'])) + 2.2))
     _direction(axes[0], res['or_1'], 'Model 1: 12-35 months')
@@ -465,7 +534,7 @@ def country_charts(res):
              wrap=True)
     fig.tight_layout()
     fig.savefig(os.path.join(folder, '4_direction.png'), dpi=200, bbox_inches='tight')
-    plt.show()
+    _show(fig)
 
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.8))
     for ax, ml, title in [(axes[0], res['ml_1'], 'Model 1: 12-35 months'),
@@ -479,15 +548,20 @@ def country_charts(res):
                  fontweight='bold')
     fig.tight_layout()
     fig.savefig(os.path.join(folder, '3_ml_importance.png'), dpi=200, bbox_inches='tight')
-    plt.show()
+    _show(fig)
     print(f"  Charts saved in {folder}/")
 
 
 # =============================================================================
 # 6. Run one country
 # =============================================================================
-def run_country(name, data, meta, charts=True):
+def run_country(name, data=None, meta=None, charts=True):
+    """Analyse one survey. Without data/meta, its files are read from the folder in survey_settings.csv."""
+    if name not in SETTINGS:
+        raise KeyError(f"No settings for '{name}'. Add it to {SETTINGS_FILE} (app: 'Add a survey' tab).")
     S = SETTINGS[name]
+    if data is None:
+        data, meta = load_survey(S['folder'])
     print(f"===== {S['survey']} =====")
     ch = make_outcome(data, S)
     d, sources = build_table(data, meta, ch, S)
@@ -515,6 +589,7 @@ def run_country(name, data, meta, charts=True):
     if (res['summary']['zero-dose per parameter'] < 10).any():
         print("  Caution: fewer than 10 zero-dose cases per parameter in a model - odds ratios may be unstable.")
     display(res['summary'])
+    res['text'] = summaries(res)
     if charts:
         country_charts(res)
     return res
@@ -591,7 +666,7 @@ def compare(a, b, outcome='zero_dose'):
     fig.tight_layout()
     os.makedirs(os.path.join('figures', 'comparison'), exist_ok=True)
     fig.savefig(os.path.join('figures', 'comparison', f"odds_ratios_{a['name']}_vs_{b['name']}_{outcome}.png"), dpi=200, bbox_inches='tight')
-    plt.show()
+    _show(fig)
 
     # transfer test: does a model trained in one country predict in the other?
     preds, ages = HARMONISED, ('m2' if penta else 'm1')
@@ -614,5 +689,328 @@ def compare(a, b, outcome='zero_dose'):
     display(transfer)
     print("If 'trained on the other country' scores close to 'trained on the same country', the indicators transfer.")
     print("Charts saved in figures/comparison/")
-    return {'outcome': outcome, 'what': what, 'countries': (a['name'], b['name']), 'tables': tables,
-            'short': shorts, 'cases': pd.DataFrame(cases), 'transfer': transfer}
+    result = {'outcome': outcome, 'what': what, 'countries': (a['name'], b['name']), 'tables': tables,
+              'short': shorts, 'cases': pd.DataFrame(cases), 'transfer': transfer}
+    result['text'] = compare_summary(result)
+    return result
+
+
+# =============================================================================
+# 8. Reading survey files, and suggesting settings for a new survey
+# =============================================================================
+SKIP_FOLDERS = {'figures', 'reports', 'dictionaries', 'Lib', 'Scripts', 'Include', 'share', 'site-packages',
+                'node_modules', '__pycache__'}
+
+
+def load_survey(folder, files=('ch', 'wm', 'hh')):
+    """Read a survey's .sav files (ch.sav, wm.sav, hh.sav, ...) into two dicts: data and meta (labels)."""
+    import pyreadstat
+    folder = find_file(folder)
+    if not os.path.isdir(folder):
+        raise FileNotFoundError(f"Folder not found: {folder}")
+    found = {f.lower(): f for f in os.listdir(folder)}
+    missing = [f'{f}.sav' for f in files if f'{f}.sav' not in found]
+    if missing:
+        raise FileNotFoundError(f"{folder} does not contain {', '.join(missing)}")
+    data, meta = {}, {}
+    for f in files:
+        data[f], meta[f] = pyreadstat.read_sav(os.path.join(folder, found[f'{f}.sav']))
+    print(folder, {f: len(d) for f, d in data.items()})
+    return data, meta
+
+
+def survey_folders(root='.', depth=3):
+    """Folders under root that hold a survey (a ch.sav file), for the app's folder list."""
+    out = []
+    for path, dirs, files in os.walk(root):
+        level = os.path.relpath(path, root).count(os.sep)
+        dirs[:] = [d for d in dirs if not d.startswith('.') and d not in SKIP_FOLDERS and level < depth]
+        if 'ch.sav' in {f.lower() for f in files}:
+            out.append(os.path.relpath(path, root))
+    return sorted(out)
+
+
+RECALL_CANDIDATES = ['IM14', 'IM20', 'IM22', 'IM24', 'IM26']   # BCG, Penta, PCV, Rotavirus, Measles
+VACCINE_WORDS = r"vaccin|immuni|BCG|penta|DPT|DTP|pneumo|PCV|rota|measles|\bMR\b|MMR|injection|shot"
+SKILLED_WORDS = r"doctor|nurse|mid.?wife|health visitor|\bLHV\b|\bANM\b|auxiliary|medical officer|clinical officer"
+NOT_SKILLED_WORDS = r"traditional|relative|friend|no one|health worker|\bTBA\b|\bLHW\b|\bdai\b"
+NEEDED = {'ch': ['HH1', 'HH2', 'UF4', 'CAGE', 'chweight', 'HL4', 'windex5', 'HH6', 'IM20'],
+          'wm': ['HH1', 'HH2', 'LN', 'WM17', 'WAGE', 'MN2', 'MN5', 'MN8', 'MN20'], 'hh': ['HH1', 'HH2', 'HH48', 'HHSEX']}
+
+
+def detect_settings(name, data, meta, folder=''):
+    """Suggest settings for a new survey from its variable names and labels.
+
+    Returns (settings, notes): notes say what was chosen and why, and what to check by hand.
+    """
+    ch, wm, hh = data['ch'], data['wm'], data['hh']
+    notes = []
+
+    def label(file, var):
+        return (meta[file].column_names_to_labels or {}).get(var) or ''
+
+    def codes(file, var):
+        return meta[file].variable_value_labels.get(var, {})
+
+    missing = {f: [v for v in vs if v not in data[f].columns] for f, vs in NEEDED.items()}
+    for f, vs in missing.items():
+        if vs:
+            notes.append(f"Problem: {f}.sav has no {', '.join(vs)}. Indicators that use them are left out "
+                         "(and without IM20 the no-Penta1 measure is card-only).")
+
+    # survey years, from the interview dates
+    years = sorted({int(y) for c in ('UF7Y', 'WM6Y') for f in ('ch', 'wm') if c in data[f].columns
+                    for y in data[f][c].dropna().unique() if 1990 < y < 2100})
+    period = f"{years[0]}-{str(years[-1])[-2:]}" if len(years) > 1 else (str(years[0]) if years else '')
+    survey = f"{name} MICS {period}".strip()
+
+    # vaccines: dates on the card (IM6..D) and the mother's recall (IM14...)
+    card = [m.group(1) for c in ch.columns if (m := re.fullmatch(r'IM6(\w+)D', c)) and ch[c].notna().any()]
+    if not card:
+        notes.append("Problem: no vaccination card dates (IM6...D) found. This survey may not include the "
+                     "immunization module, so zero-dose cannot be measured.")
+    else:
+        notes.append(f"Card vaccines ({len(card)}): {' '.join(card)}")
+        day = pd.unique(ch[[f'IM6{v}D' for v in card]].values.ravel())
+        odd = sorted(v for v in day if pd.notna(v) and v not in GIVEN_DAY and v not in (0, 97, 99))
+        if odd:
+            lab = codes('ch', f'IM6{card[0]}D')
+            notes.append("Check: card day codes not in the usual list: "
+                         + ', '.join(f"{v:g} ({lab.get(v, 'no label')})" for v in odd)
+                         + ". Only days 1-32 and 44, 66, 98 count as 'given'.")
+    recall = []
+    for v in RECALL_CANDIDATES:
+        if v in ch.columns and ch[v].notna().any():
+            text = label('ch', v)
+            if text and (re.search(r"polio|campaign|vitamin", text, re.I) or not re.search(VACCINE_WORDS, text, re.I)):
+                notes.append(f"{v} left out of the recall questions: its label is '{text}'")
+            else:
+                recall.append(v)
+    notes.append(f"Recall questions: {' '.join(recall) or 'none found'} (polio and campaign questions are never used)")
+
+    # region
+    region = next((c for c in ('division', 'province', 'region') if c in ch.columns),
+                  'HH7' if 'HH7' in ch.columns else '')
+    region_name = 'region'
+    if region:
+        region_name = region if region != 'HH7' else (label('ch', 'HH7').lower() or 'region')
+        region_name = region_name if len(region_name) <= 20 else 'region'
+        k = ch[region].nunique()
+        notes.append(f"Region: {region} ({k} groups)")
+        if k > 12:
+            notes.append(f"Check: {region} has {k} groups, too many for the charts and models. Group them in "
+                         "'Region groups', e.g. 'North: 1 2 3; South: 4 5 6' (codes from the list below).")
+            notes.append("Codes: " + '; '.join(f"{c:g}={l}" for c, l in codes('ch', region).items()))
+    else:
+        notes.append("Problem: no region variable found (division, province, region or HH7): type its name.")
+
+    # mother's education: the child file, unless its codes include 'no information' (then the women's file)
+    women = next((c for c in ('welevel', 'welevel1') if c in wm.columns), None) or \
+        next((c for c in wm.columns if c.startswith('welevel')), None)
+    no_info = any(re.search(r"no information|cannot be determined", str(l), re.I) for l in codes('ch', 'melevel').values())
+    if 'melevel' in ch.columns and not (no_info and women):
+        mother = ('ch', 'melevel')
+    elif women:
+        mother = ('wm', women)
+        if no_info:
+            notes.append("Mother's education taken from the women's file: the child file's melevel has a "
+                         "'no information' code.")
+    else:
+        mother = ('', '')
+        notes.append("Problem: mother's education not found: type the file and variable, e.g. 'wm welevel'.")
+    head = 'helevel' if 'helevel' in hh.columns else _find_by_label(meta, 'hh', r"education.*head|head.*education")
+    if not head:
+        notes.append("Check: education of the household head not found; it is left out (or type its name).")
+
+    # skilled birth attendants: MN19 options whose label is a doctor, nurse or midwife
+    options = sorted(c for c in wm.columns if re.fullmatch(r'MN19[A-Z]', c))
+    described = {c: (label('wm', c) + ' ' + ' '.join(map(str, codes('wm', c).values()))).strip() for c in options}
+    skilled = [c for c, t in described.items()
+               if re.search(SKILLED_WORDS, t, re.I) and not re.search(NOT_SKILLED_WORDS, t, re.I)]
+    if not any(described.values()):
+        skilled = [c for c in ('MN19A', 'MN19B') if c in options]
+        notes.append(f"Check: the MN19 options have no labels; assumed {' '.join(skilled)} are doctor and nurse/midwife.")
+    else:
+        notes.append("Skilled birth attendants: " + (', '.join(f"{c} ({described[c]})" for c in skilled) or 'none found')
+                     + ". Not counted: " + (', '.join(f"{c} ({t or 'no label'})" for c, t in described.items() if c not in skilled)
+                                            or 'none') + ". Check this matches the country's definition.")
+
+    # health facilities: place-of-delivery codes 21-59 (public, private, mission/NGO) and 76 (don't know which)
+    place = codes('wm', 'MN20')
+    facility = sorted(int(c) for c in place if 20 < c < 60 or c == 76)
+    S = {'folder': folder, 'survey': survey, 'card_vaccines': card, 'recall_vaccines': recall, 'region': region,
+         'region_name': region_name, 'mother_education': mother, 'head_education': head,
+         'skilled_attendants': skilled}
+    if facility:
+        S['facility_codes'] = facility
+        notes.append("Born in a health facility = place of delivery codes "
+                     + ', '.join(f"{c} ({place[c]})" for c in facility if c in place))
+    else:
+        notes.append(f"Place of delivery (MN20) has no labels: the usual codes {_codes_to_text(FACILITY_CODES)} are used.")
+    return S, notes
+
+
+# =============================================================================
+# 9. Plain-language summaries (shown under the charts in the app and in the Word report)
+# =============================================================================
+YES_NO = {'media_weekly', 'anc_4plus', 'tt_in_pregnancy', 'facility_birth', 'skilled_birth', 'rural',
+          'female_child', 'female_head', 'mother_any_edu'}
+PER_UNIT = {'CAGE': 'per extra month of age', 'HH48': 'per extra household member'}
+CHART_GUIDE = {
+    '1': "Bars: % of children aged 12-35 months with no routine vaccine in each group. Black lines: 95% confidence "
+         "interval (the likely range). Dashed line: the whole survey.",
+    '5': "Each square shows how strongly two indicators move together (-1 to +1), before adjusting for anything else. "
+         "The boxed left column is the link with being zero-dose: red = more zero-dose children, blue = fewer. "
+         "For a yes/no outcome like zero-dose, 0.1 is already a meaningful link.",
+    '4': "Each bar shows how much an indicator changes the odds of being zero-dose when the other indicators are "
+         "held equal. Red raises the odds, blue lowers them; faded bars could be chance. Categories are compared "
+         "with their first group (for example richest vs poorest).",
+    '2': "The same models as odds ratios. Left of the line (below 1) = less likely to be zero-dose, right (above 1) "
+         "= more likely. Lines show the 95% confidence interval; blue = it does not cross 1.",
+    '3': "How much the prediction model's accuracy drops when an indicator is scrambled: a longer bar means the "
+         "indicator is more useful for spotting zero-dose children. It shows usefulness, not direction.",
+    'compare': "Dots are odds ratios with 95% confidence intervals for the two surveys, using indicators defined the "
+               "same way in both. Below 1 = less likely to be zero-dose, above 1 = more likely.",
+}
+
+
+def odds_text(o, lo, hi):
+    """'0.45 (0.30-0.68)'; estimates that blew up are shown as >999 or <0.001."""
+    def f(v):
+        return '>999' if v > 999 else '<0.001' if v < 0.001 else f"{v:.2f}"
+    return f"{f(o)} ({f(lo)}-{f(hi)})"
+
+
+def _odds_phrase(o):
+    if o >= 2:
+        return f"{o:.1f} times the odds"
+    change = abs(o - 1) * 100
+    return f"{'over 99' if change > 99 else f'{change:.0f}'}% {'higher' if o > 1 else 'lower'} odds"
+
+
+def _model_text(table, title):
+    """Which indicators raise or lower the odds (95% CI excludes 1), in plain words."""
+    # estimates that blow up (a group with almost no zero-dose children, or only zero-dose ones) are not reported
+    unstable = (table['odds_ratio'] > 100) | (table['odds_ratio'] < 0.01) | (table['ci_high'] / table['ci_low'] > 1000)
+    sig = ((table['ci_low'] > 1) | (table['ci_high'] < 1)) & ~unstable
+    var = table['term'].where(table['term'].isin(list(NAMES)), table['term'].str.rsplit('_', n=1).str[0])
+    reference = table.attrs.get('reference', {})
+    risk, protect = [], []
+    t = table.assign(var=var)[sig].sort_values('odds_ratio', ascending=False)
+    for r in t.itertuples():
+        line = f"- **{r.indicator}**: {_odds_phrase(r.odds_ratio)}"
+        line += (f" {PER_UNIT[r.term]}" if r.term in PER_UNIT else
+                 ", compared with those without" if r.term in YES_NO else
+                 f", compared with {reference.get(r.var, 'the first group')}")
+        line += " (few cases: treat with caution)" if r.note else ""
+        (risk if r.odds_ratio > 1 else protect).insert(len(risk) if r.odds_ratio > 1 else 0, line)
+    unclear = [NAMES.get(v, v) for v in dict.fromkeys(var[~sig & ~unstable]) if v not in set(var[sig])]
+    lines = [f"**{title}** ({table.attrs['n']:,} children, {table.attrs['events']:,} zero-dose)", ""]
+    if table.attrs['events'] / table.attrs['parameters'] < 5:
+        lines += ["*Too few zero-dose children for this many indicators: treat this model's results as unreliable.*", ""]
+    lines += ["More likely to be zero-dose:", ""] + risk + [""] if risk else []
+    lines += ["Less likely to be zero-dose:", ""] + protect + [""] if protect else []
+    if not risk and not protect:
+        lines += ["No indicator shows a clear link (all could be chance).", ""]
+    if unclear:
+        lines.append(f"No clear link (could be chance): {', '.join(unclear)}.")
+    if unstable.any():
+        lines += ["", "Could not be estimated reliably (too few children in some groups): "
+                      f"{', '.join(table.loc[unstable, 'indicator'])}."]
+    return '\n'.join(lines).strip()
+
+
+def _zero_dose_links(m):
+    """Survey-weighted correlation of each indicator with being zero-dose (raw, not adjusted)."""
+    cols = [c for c in CORR_VARS if c in m.columns and m[c].notna().any()]
+    return _weighted_corr(m, ['zero_dose'] + cols)['zero_dose'].drop('zero_dose').dropna()
+
+
+def summaries(res):
+    """Plain-language findings for one survey: {'headline', 'where', 'correlation', 'models', 'ml', 'caution'}."""
+    S, m1, m2 = res['settings'], res['m1'], res['m2']
+    pct, ci, n = _weighted_pct(m1, np.ones(len(m1)))
+    pen, pen_ci, n2 = _weighted_pct(m2, np.ones(len(m2)), 'zero_dose_penta')
+    one_in = f", about 1 in {round(100 / pct)} children" if pct >= 2 else ""
+    text = {'headline': (
+        f"**{pct:.1f}%** of children aged 12-35 months had no routine vaccine (95% CI {pct - ci:.1f}-{pct + ci:.1f}%)"
+        f"{one_in}. Based on {n:,} children in the {S['survey']}.\n\n"
+        f"Standard zero-dose measure (no first dose of the pentavalent vaccine, children 12-23 months): "
+        f"**{pen:.1f}%** (95% CI {pen - pen_ci:.1f}-{pen + pen_ci:.1f}%, {n2:,} children).")}
+
+    wealth = _breakdown(res, 'windex5')
+    region = _breakdown(res, 'region')
+    region = region[region['children'] >= 50].sort_values('pct')
+    where = []
+    if len(wealth) > 1:
+        where.append(f"By wealth: **{wealth['pct'].iloc[0]:.1f}%** in the {wealth['group'].iloc[0].lower()} quintile "
+                     f"vs **{wealth['pct'].iloc[-1]:.1f}%** in the {wealth['group'].iloc[-1].lower()}.")
+    if len(region) > 1:
+        where.append(f"By {S['region_name']}: highest in **{region['group'].iloc[-1]}** "
+                     f"({region['pct'].iloc[-1]:.1f}%), lowest in **{region['group'].iloc[0]}** "
+                     f"({region['pct'].iloc[0]:.1f}%).")
+    text['where'] = '\n\n'.join(where)
+
+    links = _zero_dose_links(m1)
+    names = {c: CORR_NAMES.get(c, NAMES.get(c, c)) for c in links.index}
+    more = [f"{names[c]} ({v:+.2f})" for c, v in links.sort_values(ascending=False).items() if v >= 0.05][:3]
+    fewer = [f"{names[c]} ({v:+.2f})" for c, v in links.sort_values().items() if v <= -0.05][:3]
+    text['correlation'] = '\n'.join(
+        ["Strongest raw links with being zero-dose (not adjusted for the other indicators):", ""]
+        + ([f"- More zero-dose children where these are higher or 'yes': {', '.join(more)}"] if more else [])
+        + ([f"- Fewer zero-dose children where these are higher or 'yes': {', '.join(fewer)}"] if fewer else [])
+        + ([] if more or fewer else ["- None reaches 0.05 either way."]))
+
+    text['models'] = (_model_text(res['or_1'], 'Model 1: children 12-35 months, background indicators') + "\n\n"
+                      + _model_text(res['or_2'], 'Model 2: children 12-23 months, + pregnancy and delivery care'))
+
+    ml_lines = []
+    for title, ml in [('Model 1', res['ml_1']), ('Model 2', res['ml_2'])]:
+        auc = ml['AUC']
+        quality = ('no better than a coin toss' if auc < 0.55 else 'weak' if auc < 0.6 else 'modest' if auc < 0.7
+                   else 'good' if auc < 0.8 else 'strong')
+        imp = ml['importance']
+        top = imp.loc[imp['importance (AUC drop)'] > 0.005, 'indicator'].head(3).tolist()
+        ml_lines.append(f"- **{title}**: {quality} at telling zero-dose and vaccinated children apart (AUC {auc:.2f}; "
+                        f"0.5 = coin toss, 1 = perfect). On children it had not seen, it picked out about "
+                        f"{round(ml['recall'] * 10)} in 10 zero-dose children. Most useful: {', '.join(top) or 'none stands out'}.")
+    text['ml'] = '\n'.join(ml_lines)
+
+    caution = []
+    for title, t in [('Model 1', res['or_1']), ('Model 2', res['or_2'])]:
+        per = t.attrs['events'] / t.attrs['parameters']
+        if per < 10:
+            caution.append(f"{title} has only {t.attrs['events']} zero-dose children for {t.attrs['parameters']} "
+                           f"estimates ({per:.1f} per estimate; 10+ is safer): its results may be unstable.")
+    caution.append("These are associations in survey data, not proof of cause.")
+    text['caution'] = ' '.join(caution)
+    return text
+
+
+def compare_summary(c):
+    """Plain-language summary of compare(a, b)."""
+    a, b = c['countries']
+    lines = [f"Outcome: **{c['what']}**. An indicator counts only where its 95% confidence interval excludes 1."]
+    for model, short in c['short'].items():
+        tab = c['tables'][model]
+        lines += ["", f"**{model}**", ""]
+        for verdict in ['applies in both', f'{a} only', f'{b} only', 'opposite directions', 'no clear link in either']:
+            items = short.index[short['verdict'] == verdict]
+            if verdict == 'applies in both':
+                items = [f"{i} ({'lowers' if tab.loc[i, f'{a} odds_ratio'] < 1 else 'raises'} the odds)" for i in items]
+            if len(items):
+                lines.append(f"- {verdict[0].upper() + verdict[1:]}: {', '.join(items)}")
+    few = c['cases'][c['cases']['enough (10+ per parameter)'] == 'no']
+    if len(few):
+        lines += ["", "Few cases in " + ', '.join(f"{r.country} ({r.model.split(':')[0]})" for r in few.itertuples())
+                  + ": 'only' in the other survey may just mean too few cases to show the link there."]
+    lines += ["", "**Transfer test** (does a model trained in one survey predict the other's children?)", ""]
+    t = c['transfer']
+    for country in t['tested on'].unique():
+        own = t[(t['tested on'] == country) & (t['model'] == f"trained on {country}")]['AUC'].iloc[0]
+        other = t[(t['tested on'] == country) & (t['model'] != f"trained on {country}")]
+        gap = own - other['AUC'].iloc[0]
+        verdict = 'transfer well' if gap <= 0.05 else 'transfer partly' if gap <= 0.10 else 'transfer poorly'
+        lines.append(f"- {country}'s children: AUC {own:.2f} when trained on {country}, "
+                     f"{other['AUC'].iloc[0]:.2f} when {other['model'].iloc[0]}: the indicators {verdict}.")
+    return '\n'.join(lines)

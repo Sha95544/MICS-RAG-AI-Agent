@@ -1,34 +1,26 @@
-"""MICS analysis agent: retrieval across files + analysis tools.
+"""MICS analysis agent: retrieval across files + analysis tools + a library of standard indicators.
 
 Run it inside your notebook AFTER loading `data`, `meta`, `vector_store` and choosing `llm`:
     %run -i agent_tool.py
-Then ask questions:
-    ask("What share of currently married women use a modern method, by area?")
+Then ask questions (follow-up questions remember the conversation):
+    ask("What share of children born in the last 5 years have died, by wealth quintile?")
+    ask("and by division?")
+    new_conversation()          # start a fresh conversation
+Standard indicators are defined in indicator_definitions.csv (edit it to add more).
 """
 for _name in ('data', 'meta', 'vector_store', 'llm'):
     if _name not in globals():
         raise NameError(f"'{_name}' is not defined. Run the earlier cells first, then: %run -i agent_tool.py")
 
 # ---- tables, weights and joins ----
+import os
 import re
 import numpy as np
 import pandas as pd
+from scipy import stats
 
-WEIGHT = {'hh': 'hhweight', 'hl': 'hhweight', 'tn': 'hhweight', 'wm': 'wmweight', 'bh': 'wmweight',
-          'mm': 'wmweight', 'mn': 'mnweight', 'ch': 'chweight', 'fs': 'fsweight'}
+from survey_dictionary import WEIGHT, JOINS, FILE_INFO     # MICS file structure, shared with the dictionary
 
-HH = ['HH1', 'HH2']
-W = ['HH1', 'HH2', 'LN']
-JOINS = {  # (file, file to add): (keys in file, matching keys in the added file)
-    ('wm', 'hh'): (HH, HH), ('mn', 'hh'): (HH, HH), ('ch', 'hh'): (HH, HH), ('fs', 'hh'): (HH, HH),
-    ('hl', 'hh'): (HH, HH), ('bh', 'hh'): (HH, HH), ('mm', 'hh'): (HH, HH), ('tn', 'hh'): (HH, HH),
-    ('wm', 'hl'): (W, ['HH1', 'HH2', 'HL1']), ('mn', 'hl'): (W, ['HH1', 'HH2', 'HL1']),
-    ('ch', 'hl'): (W, ['HH1', 'HH2', 'HL1']), ('fs', 'hl'): (W, ['HH1', 'HH2', 'HL1']),
-    ('bh', 'wm'): (W, W), ('mm', 'wm'): (W, W),
-    ('ch', 'wm'): (['HH1', 'HH2', 'UF4'], W),     # child -> mother/caretaker's interview
-    ('fs', 'wm'): (['HH1', 'HH2', 'FS4'], W),
-    ('bh', 'ch'): (['HH1', 'HH2', 'BH8'], W),     # birth -> that child's under-5 record
-}
 MISSING_WORDS = re.compile(r"missing|no response|don.?t know|\bdk\b", re.I)
 
 
@@ -142,7 +134,12 @@ def search_variables(query: str) -> str:
     out = []
     for d in vector_store.similarity_search(query, k=8):
         lines = d.page_content.splitlines()
-        out.append(f"file: {d.metadata['file']} | variable: {d.metadata['variable']} | {lines[3]} | {lines[4][:200]}")
+        if d.metadata['file'] == 'indicator':
+            out.append(f"STANDARD INDICATOR: call compute_indicator(indicator='{d.metadata['variable']}') | {lines[3]}")
+        else:
+            asked = f" | {lines[5]}" if len(lines) > 5 else ""
+            out.append(f"file: {d.metadata['file']} | variable: {d.metadata['variable']} | {lines[3]} | "
+                       f"{lines[4][:200]}{asked}")
     return "\n".join(out)
 
 
@@ -237,16 +234,132 @@ def compare_models(file: str, outcome: str, outcome_codes: list[float], predicto
                      'precision': precision_score(yt, pred, zero_division=0),
                      'recall': recall_score(yt, pred, zero_division=0), 'F1': f1_score(yt, pred, zero_division=0)})
     result = pd.DataFrame(rows).set_index('model').round(3)
-    return (f"{len(df):,} rows, {y.mean() * 100:.1f}% yes. Test set: {len(test):,} rows.\n"
+    return (f"{len(df):,} rows (unweighted counts; these models do not use survey weights), {y.mean() * 100:.1f}% yes. Test set: {len(test):,} rows.\n"
             + result.to_string())
 
 
-tools = [search_variables, show_values, weighted_percent, weighted_mean, crosstab, compare_models]
+# ---- standard indicators (indicator_definitions.csv) ----
+GIVEN_DAY = list(range(1, 33)) + [44, 66, 98]     # card day codes that mean "vaccine given"
+_here = os.path.dirname(os.path.abspath(globals().get('__file__', 'x')))
+DEFINITIONS_FILE = next((p for p in ('indicator_definitions.csv', os.path.join(_here, 'indicator_definitions.csv'),
+                                     os.path.join(os.path.dirname(_here), 'indicator_definitions.csv'))
+                         if os.path.exists(p)), 'indicator_definitions.csv')   # here, next to the code, or one up
+DEFINITIONS = (pd.read_csv(DEFINITIONS_FILE, dtype=str, keep_default_na=False)
+               if os.path.exists(DEFINITIONS_FILE) else pd.DataFrame())
+UNIT = {'hh': 'households', 'hl': 'household members', 'wm': 'women', 'mn': 'men', 'bh': 'births',
+        'mm': 'siblings', 'ch': 'children', 'fs': 'children 5-17', 'tn': 'nets'}
+
+
+def _find_definition(name):
+    """Indicator by id, name or one of its other names (close spellings allowed)."""
+    names = {}
+    for _, d in DEFINITIONS.iterrows():
+        for alias in [d['id'], d['name']] + d['also_called'].split(';'):
+            names[alias.strip().lower()] = d
+    key = name.strip().lower()
+    if key in names:
+        return names[key]
+    close = difflib.get_close_matches(key, list(names), n=1, cutoff=0.6)
+    if close:
+        return names[close[0]]
+    raise ValueError(f"There is no standard indicator called '{name}'. Available: {', '.join(DEFINITIONS['id'])}. "
+                     "If none fits, use search_variables and weighted_percent instead.")
+
+
+def _breakdown_column(file, add, by):
+    """Where the breakdown variable is: the main file, an added file, or the household/women's file."""
+    if not by or by in data[file].columns:
+        return add, by
+    base = by.split('_', 1)[1] if by.split('_', 1)[0] in data else by
+    for f in add + [f for f in ('hh', 'wm', 'hl') if (file, f) in JOINS and f not in add]:
+        if f in data and base in data[f].columns:
+            return (add if f in add else add + [f]), f'{f}_{base}'
+    raise KeyError(by)
+
+
+def _pct_ci(yes, w, cluster):
+    """Weighted % with a 95% CI that allows for clustering (children in the same cluster are alike)."""
+    p = np.average(yes, weights=w)
+    z = pd.Series(w * (yes - p) / w.sum()).groupby(np.asarray(cluster)).sum()
+    G = len(z)
+    if G < 2:
+        return 100 * p, np.nan
+    se = np.sqrt(G / (G - 1) * ((z - z.mean()) ** 2).sum())
+    return 100 * p, 100 * stats.t.ppf(0.975, G - 1) * se
+
+
+def _result_line(name, d, yes, w, unit):
+    n = len(d)
+    if n < 25:
+        return f"- {name}: too few {unit} to show (n = {n})"
+    p, ci = _pct_ci(yes[d.index].astype(float).values, d[w].values, d['HH1'].values)
+    text = f"{p:.1f}% (95% CI {max(p - ci, 0):.1f}-{min(p + ci, 100):.1f}), n = {n:,} {unit}"
+    return f"- {name}: " + (f"({text}; based on 25-49 {unit}, read with caution)" if n < 50 else text)
+
+
+@tool
+@friendly_errors
+def compute_indicator(indicator: str, by: str = '', filter: str = '') -> str:
+    """Calculate a STANDARD indicator from the indicator library, correctly defined and weighted.
+    indicator: its id (listed in your instructions), e.g. 'child_deaths_recent_births'.
+    by: optional breakdown, e.g. 'windex5' (wealth), 'HH6' (urban/rural), 'division'.
+    filter: optional pandas query to restrict the group further, e.g. "HH6 == 2"."""
+    d = _find_definition(indicator)
+    add, by_col = _breakdown_column(d['file'], d['add_files'].split(), by)
+    df, w = get_table(d['file'], add)
+    env = {'GIVEN_DAY': GIVEN_DAY}
+    expressions = re.sub(r"'[^']*'", '', ' '.join([d['universe'], d['denominator'], d['numerator']]))
+    missing = [c for c in re.findall(r"\b[A-Za-z_]\w*\b", expressions)
+               if c not in df.columns and c not in env and c not in ('and', 'or', 'not', 'in')]
+    if missing:
+        return (f"ERROR: this survey does not have {', '.join(sorted(set(missing)))}, which '{d['id']}' needs. "
+                "Tell the user this indicator cannot be calculated from these files.")
+    if d['universe']:
+        u = df[d['universe']]
+        df = df[u.notna() & (u.astype(str).str.strip() != '')]
+    if d['denominator']:
+        df = df.query(d['denominator'], local_dict=env, engine='python')
+    if filter:
+        df = df.query(filter, local_dict=env, engine='python')
+    yes = df.eval(d['numerator'], local_dict=env, engine='python').astype(bool)
+    unit = UNIT.get(d['file'], 'records')
+    lines = [f"Indicator: {d['name']}", _result_line('Total', df, yes, w, unit).replace('- Total: ', 'Result: ')]
+    if by_col:
+        lines.append(f"By {by}:")
+        for g, part in df[df[by_col].notna()].groupby(by_col):
+            lines.append(_result_line(label(by_col, g), part, yes, w, unit))
+    group = d['denominator'] or (f"all who answered {d['universe']}" if d['universe'] else 'all')
+    lines.append(f"How calculated: {FILE_INFO.get(d['file'], (d['file'],))[0].lower()} records (file {d['file']}), "
+                 f"weight {w}; group: {group}{'; extra filter: ' + filter if filter else ''}; "
+                 f"counted: {d['numerator'][:150]}")
+    if d['note']:
+        lines.append(f"Note: {d['note']}")
+    return "\n".join(lines)
+
+
+tools = [compute_indicator, search_variables, show_values, weighted_percent, weighted_mean, crosstab, compare_models]
 
 # ---- the agent ----
 from langchain.agents import create_agent
 
-SYSTEM_PROMPT = """You analyse the Pakistan (Sindh) MICS 2018-19 survey data.
+INDICATOR_LIST = "\n".join(f"- {d['id']}: {d['name']} (also: {d['also_called']})" for _, d in DEFINITIONS.iterrows())
+
+# the survey's name and region variable come from survey_settings.csv (via SETTINGS) when available
+_S = globals().get('SETTINGS', {}).get(globals().get('SURVEY_NAME', 'Sindh'), {})
+SURVEY_LABEL = _S.get('survey', 'Pakistan (Sindh) MICS 2018-19')
+REGION_VAR, REGION_WORD = _S.get('region', 'division'), _S.get('region_name', 'division')
+_edu_file, _edu_var = _S.get('mother_education', ('ch', 'melevel'))
+MOTHER_EDU = _edu_var if _edu_file == 'ch' else f"wm_{_edu_var} (add_files=['wm'] on ch)"
+WOMAN_EDU = next((c for c in ('welevel', 'welevel1') if c in data.get('wm', pd.DataFrame()).columns), 'welevel')
+
+SYSTEM_PROMPT = f"""You answer questions about the {SURVEY_LABEL} survey for people who are
+not statisticians.
+FIRST: if the question is about one of these standard indicators, call compute_indicator with its id
+(and `by` for a breakdown). It is correctly defined and weighted, so prefer it to building your own:
+""" + INDICATOR_LIST + """
+For anything else, find the variables yourself as described below.
+"""
+SYSTEM_PROMPT += f"""About the data:
 Files (one row is): hh = household, hl = household member, wm = woman 15-49, mn = man 15-49,
 bh = one birth reported by a woman, mm = one sibling of a woman, ch = child under 5,
 fs = child 5-17, tn = mosquito net.
@@ -262,9 +375,9 @@ How to work:
 5. Never guess names. MICS names are not DHS names (there is no V012, V12MEAN, etc.).
 Common variables (exact names):
 - child's age in months: CAGE (ch) | child's sex: HL4 (1 male, 2 female)
-- wealth quintile: windex5 (1 poorest ... 5 richest) | area: HH6 (1 urban, 2 rural) | division: division
+- wealth quintile: windex5 (1 poorest ... 5 richest) | area: HH6 (1 urban, 2 rural) | {REGION_WORD}: {REGION_VAR}
 - child ever received any vaccination: IM11 (ch; 1 yes, 2 no)
-- mother's education: melevel (ch) | woman's education: welevel (wm)
+- mother's education: {MOTHER_EDU} | woman's education: {WOMAN_EDU} (wm)
 - tetanus toxoid in last pregnancy: MN8 (wm; 1 yes, 2 no) | household size: HH48 (hh)
 Filters are pandas queries using column names exactly as in the table, e.g. "CAGE >= 12 and CAGE <= 23"
 or "HH6 == 2". Columns of the main file have no prefix; only columns from add_files have one (hh_HH48).
@@ -274,26 +387,49 @@ Survey weights are applied automatically.
 7. Report only what the tool output shows. Do not add conclusions the tools did not calculate
    (for example, which indicator matters most) and do not do your own arithmetic on the results.
    compare_models uses unweighted rows: call its numbers rows or children, never weighted.
-8. Use exactly the breakdown the user asked for (by division means the variable division).
+8. Use exactly the breakdown the user asked for (by {REGION_WORD} means the variable {REGION_VAR}).
    If the question does not say which measure it means, ask the user instead of guessing.
 9. When you need a tool, call it. Never just write that you are going to call it.
-In your answer give the weighted result and the unweighted n, and say which file, variables,
-codes and filter you used. Results based on fewer than 25 cases are not reliable."""
+10. Follow-up questions continue the conversation: "and by {REGION_WORD}?" means repeat the last
+    calculation with the new breakdown.
+HOW TO WRITE THE ANSWER (for a non-technical reader):
+- Start with one plain sentence that answers the question with the main number,
+  e.g. "About 6 in every 100 children born in the last 5 years have died (6.1%)."
+- Then the breakdown as a short list of group: percentage.
+- Point out the clearest pattern in one sentence only if the numbers show it (e.g. highest vs lowest group).
+- End with "How this was calculated:" in one plain sentence (who was counted, weighted survey estimate, n),
+  and repeat any Note from the tool.
+- Do not show variable names or codes unless the user asks. Results from fewer than 25 cases are not shown."""
 
 agent = create_agent(llm, tools=tools, system_prompt=SYSTEM_PROMPT)
 
+CONVERSATION = []        # earlier questions and answers, so follow-up questions work
+MEMORY_TURNS = 3         # how many earlier question-answer pairs the agent sees
 
-def ask(question, max_steps=16):
+
+def new_conversation():
+    """Forget earlier questions: the next question starts fresh."""
+    CONVERSATION.clear()
+    print("New conversation started.")
+
+
+def remember(question, answer):
+    CONVERSATION.extend([{"role": "user", "content": question}, {"role": "assistant", "content": answer}])
+    del CONVERSATION[:-2 * MEMORY_TURNS]
+
+
+def ask(question, max_steps=20):
     """Ask a question. Prints each step as it happens; stops after max_steps steps."""
     import time
     from langgraph.errors import GraphRecursionError
     start = last = time.time()
     _failed_calls.clear()
+    answer = ''
     try:
-        for update in agent.stream({"messages": [{"role": "user", "content": question}]},
+        for update in agent.stream({"messages": CONVERSATION + [{"role": "user", "content": question}]},
                                    config={"recursion_limit": max_steps}, stream_mode="updates"):
             for node, change in update.items():
-                for m in (change or {}).get("messages", []):
+                for m in (change or {}).get("messages", []) if isinstance(change, dict) else []:
                     took = f"[{time.time() - last:.0f}s]"
                     last = time.time()
                     if getattr(m, "tool_calls", None):
@@ -301,9 +437,12 @@ def ask(question, max_steps=16):
                             print(f"{took} LLM calls {call['name']}({call['args']})")
                     elif m.type == "tool":
                         print(f"{took} result: {m.content[:300]}")
-                    elif m.type == "ai":
-                        print(f"{took} answer:\n{m.text}")
+                    elif m.type == "ai" and m.text:
+                        answer = m.text
+                        print(f"{took} answer:\n{answer}")
     except GraphRecursionError:
         print(f"Stopped after {max_steps} steps without an answer. Try a simpler question, "
               "or use a stronger model.")
+    if answer:
+        remember(question, answer)
     print(f"(total {time.time() - start:.0f}s)")
